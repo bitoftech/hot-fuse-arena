@@ -5,7 +5,7 @@
   "scripts": {
     "deploy": "npx wrangler deploy",
     "dev": "npx wrangler dev",
-    "test": "node --test shared/sim.test.js",
+    "test": "node --test shared/sim.test.js test/input.test.js",
     "build": "npm test && npx wrangler deploy --dry-run"
   },
   "type": "module",

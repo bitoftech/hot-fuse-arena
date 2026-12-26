@@ -1,5 +1,6 @@
 // Hot Fuse Arena — client entry: networking, input, render loop.
 import * as THREE from 'three';
+import { createInput } from './input.js';
 import { createArena } from './arena.js';
 import { createPlayerManager } from './players.js';
 import { createExplosionPool, createBeeper } from './fx.js';
@@ -18,38 +19,13 @@ let playerId = null;
 let playerName = 'Player';
 let latestSnap = null;
 let keys = { up: false, down: false, left: false, right: false };
-let keysDirty = false;
 let lastHeartbeat = 0;
 
-const KEYMAP = {
-  KeyW: 'up', ArrowUp: 'up',
-  KeyS: 'down', ArrowDown: 'down',
-  KeyA: 'left', ArrowLeft: 'left',
-  KeyD: 'right', ArrowRight: 'right',
-};
-
-addEventListener('keydown', (e) => {
-  const k = KEYMAP[e.code];
-  if (!k) return;
-  e.preventDefault();
-  if (!keys[k]) {
-    keys[k] = true;
-    keysDirty = true;
+const input = createInput(document.getElementById('joystick'), beeper.unlock, (next) => {
+  if (Object.keys(keys).some((k) => keys[k] !== next[k])) {
+    keys = next;
+    sendInput(true);
   }
-  // First keypress counts as the gesture that unlocks audio.
-  beeper.unlock();
-});
-addEventListener('keyup', (e) => {
-  const k = KEYMAP[e.code];
-  if (!k) return;
-  keys[k] = false;
-  keysDirty = true;
-});
-// If the window loses focus mid-keypress, the keyup never fires —
-// clear everything so the player doesn't run into a wall forever.
-addEventListener('blur', () => {
-  keys = { up: false, down: false, left: false, right: false };
-  keysDirty = true;
 });
 
 function send(obj) {
@@ -58,9 +34,8 @@ function send(obj) {
 
 function sendInput(force = false) {
   const now = performance.now();
-  if ((keysDirty || force || now - lastHeartbeat > 250) && latestSnap?.phase === 'PLAYING') {
+  if ((force || now - lastHeartbeat > 250) && latestSnap?.phase === 'PLAYING') {
     send({ t: 'input', keys: { ...keys } });
-    keysDirty = false;
     lastHeartbeat = now;
   }
 }
@@ -79,6 +54,7 @@ function connect(code, name, rejoinId = null) {
     handleMessage(msg);
   };
   ws.onclose = () => {
+    input.setActive(false);
     ui.setError('Connection lost. Refresh to rejoin the room.');
   };
   ws.onerror = () => {
@@ -93,6 +69,8 @@ function handleMessage(msg) {
       saveSession(roomCode, playerId, playerName);
       break;
     case 'snapshot':
+      // Release held inputs before leaving PLAYING, even if frames stop.
+      input.setActive(msg.phase === 'PLAYING' && msg.players.some((p) => p.id === playerId && p.alive));
       latestSnap = msg;
       onSnapshot(msg);
       break;
